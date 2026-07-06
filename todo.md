@@ -244,7 +244,7 @@ Collez-le à la racine du repo (`TODO.md`), ouvrez-le dans Cursor, et demandez-l
 
 ⚠️ **INPUT REQUIS** : `OVH_AI_TOKEN` valide (le `token.txt` actuel renvoie 403). URL/modèle configurés dans `.env.example`.
 
-- [ ] Test curl :
+- [x] Test curl :
   ```bash
   curl -s "$OVH_AI_BASE_URL/chat/completions" \
     -H "Authorization: Bearer $OVH_AI_TOKEN" \
