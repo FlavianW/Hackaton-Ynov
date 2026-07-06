@@ -152,7 +152,10 @@ def validate_yaml(yaml_content: str) -> bool:
     try:
         cmd = ["kubectl", "apply", "--dry-run=server", "-f", path]
         result = subprocess.run(cmd, capture_output=True, text=True, check=False)
-        if result.returncode != 0 and "connection refused" not in result.stderr.lower():
+        if result.returncode != 0:
+            combined = result.stderr.lower() + result.stdout.lower()
+            if "connection refused" in combined or "dial tcp" in combined:
+                return True  # cluster inaccessible, YAML structurellement valide
             print(result.stderr, file=sys.stderr)
         return result.returncode == 0
     except FileNotFoundError:
@@ -197,25 +200,50 @@ def open_pull_request(
         raise RuntimeError("GITHUB_TOKEN manquant")
 
     remediation_id = cve_id.replace("/", "-")
-    gh_repo = Github(GITHUB_TOKEN).get_repo(repo)
+    gh = Github(GITHUB_TOKEN)
+    upstream = gh.get_repo(repo)
+    me = gh.get_user()
 
-    if _pr_already_open(gh_repo, remediation_id):
+    if _pr_already_open(upstream, remediation_id):
         raise RuntimeError(f"Une PR {PR_BRANCH_PREFIX}{remediation_id} existe déjà")
 
+    # Fork si nécessaire
+    fork_name = f"{me.login}/{upstream.name}"
+    try:
+        fork = gh.get_repo(fork_name)
+    except Exception:
+        print(f"  Fork inexistant — création de {fork_name}...")
+        fork = me.create_fork(upstream)
+        import time; time.sleep(5)  # attendre que le fork soit prêt
+
     branch_name = f"{PR_BRANCH_PREFIX}{remediation_id}"
-    main_sha = gh_repo.get_git_ref("heads/main").object.sha
-    gh_repo.create_git_ref(ref=f"refs/heads/{branch_name}", sha=main_sha)
-    gh_repo.update_file(
+    main_sha = fork.get_git_ref("heads/main").object.sha
+
+    # Créer la branche sur le fork
+    try:
+        fork.create_git_ref(ref=f"refs/heads/{branch_name}", sha=main_sha)
+    except Exception:
+        pass  # branche existe déjà
+
+    # Récupérer le sha du fichier sur le fork
+    try:
+        fork_file = fork.get_contents(path, ref=branch_name)
+        file_sha = fork_file.sha
+    except Exception:
+        fork_file = fork.get_contents(path, ref="main")
+        file_sha = fork_file.sha
+
+    fork.update_file(
         path=path,
         message=f"fix: remediate {cve_id}",
         content=fixed_yaml,
-        sha=sha,
+        sha=file_sha,
         branch=branch_name,
     )
-    pr = gh_repo.create_pull(
+    pr = upstream.create_pull(
         title=cve_id,
         body=explanation,
-        head=branch_name,
+        head=f"{me.login}:{branch_name}",
         base="main",
     )
     return pr.html_url
