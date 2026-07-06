@@ -6,6 +6,7 @@ import sys
 
 from env_loader import load_repo_env
 
+
 load_repo_env()  # doit s'exécuter avant l'import de remediator (variables module-level)
 
 from remediator import (
